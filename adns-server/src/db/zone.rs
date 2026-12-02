@@ -340,7 +340,12 @@ pub async fn apply_update(conn: &mut Conn, zone_update: &ZoneUpdate) -> Result<(
                     }
                 }
                 let type_str: &'static str = data.dns_type().into();
-                conn.execute(r"DELETE FROM zone_records WHERE zone_id = $1 AND name = $2 AND dns_type = $3 AND data = $4 LIMIT 1", &[&zone.id, &name.lowercased(), &type_str, &data.to_string()]).await?;
+                // `DELETE ... LIMIT` is CockroachDB-only; select the row's primary key instead (works on both).
+                conn.execute(
+                    r"DELETE FROM zone_records WHERE zone_id = $1 AND ordering = (SELECT ordering FROM zone_records WHERE zone_id = $1 AND name = $2 AND dns_type = $3 AND data = $4 ORDER BY ordering LIMIT 1)",
+                    &[&zone.id, &name.lowercased(), &type_str, &data.to_string()],
+                )
+                .await?;
             }
             ZoneUpdateAction::AddRecord(Record {
                 name,
