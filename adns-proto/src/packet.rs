@@ -50,11 +50,17 @@ impl Packet {
         if header.is_truncated {
             return Err(PacketParseError::Truncated);
         }
+        // Counts come from the (untrusted) header. A question needs at least
+        // 5 bytes and a record at least 11, so cap pre-allocation by what the
+        // remaining bytes could actually contain.
+        let remaining = bytes.len() - Header::LENGTH;
         let mut packet = Packet {
-            questions: Vec::with_capacity(header.question_count as usize),
-            answers: Vec::with_capacity(header.answer_count as usize),
-            nameservers: Vec::with_capacity(header.nameserver_count as usize),
-            additional_records: Vec::with_capacity(header.additional_record_count as usize),
+            questions: Vec::with_capacity((header.question_count as usize).min(remaining / 5)),
+            answers: Vec::with_capacity((header.answer_count as usize).min(remaining / 11)),
+            nameservers: Vec::with_capacity((header.nameserver_count as usize).min(remaining / 11)),
+            additional_records: Vec::with_capacity(
+                (header.additional_record_count as usize).min(remaining / 11),
+            ),
             header,
         };
         let mut context = DeserializeContext::new_post_header(bytes);
@@ -74,7 +80,7 @@ impl Packet {
             if i == packet.header.additional_record_count - 1 && record.type_ == Type::TSIG {
                 let data = match record.data {
                     TypeData::TSIG(data) => data,
-                    _ => unreachable!(),
+                    _ => return Err(PacketParseError::CorruptRecord),
                 };
                 tsig = Some(ValidatableTsig {
                     name: record.name,
@@ -119,6 +125,7 @@ impl Packet {
         let (mut header, context) = self.serialize_open();
 
         let mut out = context.finalize();
+        let max_size = max_size.max(Header::LENGTH);
         if out.len() > max_size {
             out.truncate(max_size);
             header.is_truncated = true;

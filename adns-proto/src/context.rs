@@ -27,10 +27,13 @@ impl SerializeContext {
         self.current_packet.extend(blob.as_ref());
     }
 
+    /// Writes a DNS <character-string> (length-prefixed, max 255 bytes).
+    /// Longer input is truncated rather than panicking.
     pub fn write_cstring(&mut self, blob: impl AsRef<str>) {
-        self.current_packet
-            .push(blob.as_ref().len().try_into().expect("oversize cstring"));
-        self.current_packet.extend(blob.as_ref().as_bytes());
+        let bytes = blob.as_ref().as_bytes();
+        let bytes = &bytes[..bytes.len().min(255)];
+        self.current_packet.push(bytes.len() as u8);
+        self.current_packet.extend(bytes);
     }
 
     pub fn wipe_compression(&mut self) {
@@ -193,7 +196,8 @@ impl<'a> DeserializeContext<'a> {
                 let mut segment: SmallVec<[u8; 64]> = smallvec![0u8; start as usize];
                 self.read_all(&mut segment)?;
                 let segment = std::str::from_utf8(&segment)?;
-                out.push_segment(segment).unwrap();
+                out.push_segment(segment)
+                    .map_err(|_| PacketParseError::CorruptName)?;
             } else {
                 return Err(PacketParseError::CorruptName);
             }

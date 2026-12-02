@@ -313,7 +313,11 @@ pub async fn respond(
         .additional_records
         .iter()
         .find(|x| x.type_ == Type::OPT);
-    let udp_max_size = opt_record.map(|x| x.class.into()).unwrap_or(512u16) as usize;
+    // RFC 6891 6.2.5: values lower than 512 MUST be treated as equal to 512.
+    let udp_max_size = opt_record
+        .map(|x| u16::from(x.class))
+        .unwrap_or(512)
+        .max(512) as usize;
 
     let mut response = Packet {
         header: Header {

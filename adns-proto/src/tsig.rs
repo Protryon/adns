@@ -184,6 +184,7 @@ pub fn serialize_packet(
     record.serialize(&mut context);
 
     let mut out = context.finalize();
+    let max_size = max_size.max(Header::LENGTH);
     if out.len() > max_size {
         out.truncate(max_size);
         header.is_truncated = true;

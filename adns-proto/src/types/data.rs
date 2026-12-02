@@ -205,7 +205,14 @@ impl TypeData {
             }
             TypeData::TXT(texts) => {
                 for text in texts {
-                    context.write_cstring(text);
+                    let bytes = text.as_bytes();
+                    if bytes.is_empty() {
+                        context.write_blob([0u8]);
+                    }
+                    for chunk in bytes.chunks(255) {
+                        context.write_blob([chunk.len() as u8]);
+                        context.write_blob(chunk);
+                    }
                 }
             }
             TypeData::AAAA(x) => context.write_blob(x.octets()),
